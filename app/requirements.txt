@@ -1,0 +1,5 @@
+PySide6-Essentials==6.10.3
+paramiko==5.1.0
+cryptography>=46
+mcp==1.30.0
+tomli>=2.0; python_version < "3.11"

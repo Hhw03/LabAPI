@@ -1,0 +1,24 @@
+# Local installations and temporary builds
+/runtime/
+/dist/
+/build/
+/LabAPI.exe
+.venv/
+__pycache__/
+*.py[cod]
+*.lnk
+*.zip
+*.log
+*.sqlite*
+*.db*
+*.batch
+*.bin
+*.lab3
+*.pem
+*.key
+*.pfx
+*.csv
+*.jsonl
+.env*
+/.codex/
+/LabAPI3/

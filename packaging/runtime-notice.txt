@@ -1,0 +1,15 @@
+Bundled runtime notices | LabAPI Desktop 3.0.4
+
+The CPython embeddable package is unmodified apart from its path configuration. Its license is in ../LICENSE.txt.
+https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip
+
+LabAPI dynamically loads a subset of Qt 6.10.3, PySide6 Essentials 6.10.3 and Shiboken6 6.10.3.
+Copyright The Qt Company Ltd. and respective contributors. These shared libraries are distributed under the GNU Lesser General Public License version 3. Copies of the LGPL and GPL are included in this folder. You may replace the shared libraries with compatible versions and reverse engineer the program to debug modifications to those libraries. The shared libraries are unmodified and separately replaceable under ../Lib/site-packages/PySide6 and ../Lib/site-packages/shiboken6. Corresponding source trees for the linked Qt modules, Shiboken and PySide, at v6.10.3, are available at
+https://code.qt.io/cgit/qt/qtbase.git/tree/?h=v6.10.3
+https://code.qt.io/cgit/qt/qtsvg.git/tree/?h=v6.10.3
+https://code.qt.io/cgit/pyside/pyside-setup.git/tree/?h=v6.10.3
+https://download.qt.io/archive/qt/6.10/6.10.3/submodules/
+
+Package versions, wheel filenames and original artifact hashes are in packages.tsv. The packages are drawn from https://pypi.org/ and supplied with their individual license notices under ../Lib/site-packages/*.dist-info/ . Some unused tools, bindings and optional plugins are omitted. The original RECORDs describe the complete wheels. The application and launcher sources are in ../../app and ../../Launcher.cs.
+
+The pure Python packages openai and tzdata are included unchanged in ../Lib/experiments.zip. Their original license and package information remain in the site-packages directory.

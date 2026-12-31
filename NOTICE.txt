@@ -1,0 +1,18 @@
+LabAPI 3.0.4
+Copyright (c) 2026 Hhw03
+
+Original LabAPI code is distributed under the MIT License (LICENSE).
+The license does not replace the licenses of third-party components.
+
+The OpenAI and DeepSeek SVG paths in app/brand.py are from LobeHub
+https://github.com/lobehub/lobe-icons
+See app/LOBEHUB-LICENSE.txt for their MIT license and copyright notice.
+Product names and logos belong to their respective owners.
+
+The Windows portable distribution includes the Python embeddable runtime
+and dynamically linked Qt, PySide6 and Shiboken libraries. See
+runtime/LICENSE.txt, runtime/notices/NOTICE.txt, runtime/notices/LGPL-3.txt
+and runtime/notices/GPL-3.txt. Package-specific notices are kept in the
+corresponding *.dist-info folders. The source repository lists the upstream
+packages and source links under packaging/. The shared libraries can be
+replaced independently of LabAPI. No commercial API service is included.
