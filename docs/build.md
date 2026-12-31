@@ -16,7 +16,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 ## Windows 便携包
 
-1. 从 [v3.1.0](https://github.com/Hhw03/LabAPI/releases/tag/v3.1.0) 下载 Windows 压缩包，核对 SHA-256 后解压。取其中的 `runtime` 目录放到仓库根目录。只运行源码和上面的测试时不需要这一步。
+1. 从 [v3.2.0](https://github.com/Hhw03/LabAPI/releases/tag/v3.2.0) 下载 Windows 压缩包，核对 SHA-256 后解压。取其中的 `runtime` 目录放到仓库根目录。只运行源码和上面的测试时不需要这一步。
 2. 使用 .NET Framework 4.x 的 C# 编译器构建启动器。运行启动器测试后再打包。
 
 ```powershell

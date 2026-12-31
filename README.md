@@ -6,7 +6,7 @@
 
 在 Codex 里说一句「用 DeepSeek 按刚才的方案再跑一遍」，确认模型、样本量和预算后就能开始。跑完打开「调用记录」，每个样本用了多少 Token、预估花了多少钱，都能查到。
 
-**[下载 LabAPI 3.1.0 · Windows x64 便携版](https://github.com/Hhw03/LabAPI/releases/download/v3.1.0/LabAPI-3.1.0-Windows-x64.zip)**　·　[版本说明与校验值](https://github.com/Hhw03/LabAPI/releases/tag/v3.1.0)　·　[使用说明](使用说明.txt)
+**[下载 LabAPI 3.2.0 · Windows x64 便携版](https://github.com/Hhw03/LabAPI/releases/download/v3.2.0/LabAPI-3.2.0-Windows-x64.zip)**　·　[版本说明与校验值](https://github.com/Hhw03/LabAPI/releases/tag/v3.2.0)　·　[使用说明](使用说明.txt)
 
 ![在 Kimi、DeepSeek、OpenAI、百炼和 Gemini 之间切换，查看余额、接口地址和模型列表](docs/overview.gif)
 
@@ -26,7 +26,11 @@
 
 从 3.1.0 起，首页可查看 [DeepSeek](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/) 和 [Kimi 国内站](https://platform.kimi.com/docs/api/balance) 的官方可用余额。点 **余额明细** 看每种货币的金额、赠送额度或代金券和查询时间。同一账户的多把 Key 可能共用余额，请勿重复相加。
 
-启动桌面端、更新账户和批次结束后会自动查询，也可以点 **刷新余额**。查询只访问对应的官方地址，不跟随重定向，桌面端不保存余额历史。未接入和查询失败会单独标明。人民币余额低于 10 元会在卡片上提醒，可在设置中调整，填 0 关闭。
+启动桌面端、更新账户和批次结束后会自动查询，也可以点 **刷新余额**。查询只访问对应的官方地址，不跟随重定向，桌面端不保存官方余额历史。
+
+**平台查不到余额时**，选中账户，点 **填写余额**，输入平台当前可用的人民币或美元金额。美元需填写每美元折合多少元人民币。比如填入 100 元，之后 LabAPI 在这个账户上记录了 2.35 元费用，卡片就显示预估余额 97.65 元。之前的费用不会重复扣除。
+
+充值、在别处调用或更换汇率后，点 **校准余额** 填入最新总额，也可以清除手填记录。星号表示有费用尚未扣减。官方查询恢复后优先显示官方值。低余额提醒默认为 10 元，手填美元按所填汇率折算，在设置中填 0 可关闭。
 
 也可以直接问 Codex「用 LabAPI 查一下 Kimi 还有多少钱，现金和代金券分开列」。查余额无需授权实验，也不会改变已有预算。
 

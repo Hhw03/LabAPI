@@ -1,7 +1,7 @@
 import os,subprocess,sys
 from pathlib import Path
 from style import *
-import core
+import core,balance
 
 def message(w,t,ask=False):
     d=QMessageBox(w)
@@ -43,6 +43,51 @@ class Form(QDialog):
     def buttons(self,text='保存'):
         self.l.addSpacing(8)
         self.l.addLayout(row(None,button('取消',self.reject),button(text,lambda:guard(self,self.save),'primary')))
+
+class ManualBalance(Form):
+    def __init__(self,parent,account_id,account,estimate,reason=''):
+        super().__init__(parent,'校准余额' if estimate else '填写余额')
+        self.account_id=account_id
+        self.revision=account['rev']
+        self.setFixedWidth(504)
+        self.note(account['name']+'  ·  '+(reason or '本机预估'))
+        if estimate:
+            self.l.addWidget(label(balance.details(estimate),15,INK))
+        self.l.addWidget(label('平台当前可用余额',14,MUTED))
+        self.amount=QLineEdit()
+        self.amount.setPlaceholderText('输入当前余额，最多 6 位小数')
+        self.currency=QComboBox()
+        self.currency.addItems(['人民币 CNY','美元 USD'])
+        self.l.addLayout(row(self.amount,self.currency))
+        self.rate=QLineEdit()
+        self.rate.setPlaceholderText('请填写折算汇率')
+        self.rate_line=box(row(label('1 美元  =',14,MUTED),self.rate,label('元人民币',14,MUTED)))
+        self.l.addWidget(self.rate_line)
+        self.currency.currentIndexChanged.connect(lambda i:self.rate_line.setVisible(i==1))
+        self.rate_line.hide()
+        if estimate and estimate['balances'][0]['currency']=='USD':
+            self.currency.setCurrentIndex(1)
+            self.rate.setText(estimate['cny_per_unit'])
+        self.note('保存后只扣除此账户在 LabAPI 中新增的预估费用。充值、其他渠道的消费或汇率变化后，请重新填写平台余额。')
+        self.note('有官方余额时优先显示官方值。这里的数值不会改变实验预算。')
+        actions=row(None,button('取消',self.reject),button('保存余额',lambda:guard(self,self.save),'primary'))
+        if estimate:
+            clear=button('清除手填余额',lambda:guard(self,self.clear_manual),'danger')
+            clear.setAutoDefault(False)
+            actions.insertWidget(0,clear)
+        self.l.addLayout(actions)
+        self.amount.setFocus()
+        for b in self.findChildren(QPushButton):
+            b.setDefault(b.objectName()=='primary')
+            b.setAutoDefault(b.objectName()=='primary')
+    def save(self):
+        balance.set_manual(self.account_id,self.revision,self.amount.text().strip(),
+                           'USD' if self.currency.currentIndex() else 'CNY',self.rate.text().strip())
+        self.accept()
+    def clear_manual(self):
+        if message(self,'清除手填余额？已记录的调用和费用会保留。',True):
+            balance.set_manual(self.account_id,self.revision,None)
+            self.accept()
 
 class KeyPassword(Form):
     def __init__(self,parent,action=''):

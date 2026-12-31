@@ -21,7 +21,7 @@ import warnings
 from pathlib import Path
 from urllib.parse import urlsplit
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 
 
 def local_python():

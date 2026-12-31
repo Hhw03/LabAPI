@@ -1,7 +1,7 @@
 import csv,json,os,sys,time,threading,tomllib
 from pathlib import Path
 from style import *
-from dialogs import Editor,Backup,Linux,startup,guard,message,KeyPassword,unlock
+from dialogs import Editor,Backup,Linux,startup,guard,message,KeyPassword,unlock,ManualBalance
 import core,integration,balance
 from collections import deque
 
@@ -30,7 +30,7 @@ class Window(QMainWindow):
     balance_done=Signal(str,str,object)
     def __init__(self,auto_balance=True):
         super().__init__()
-        self.setWindowTitle('LabAPI 3.1.0')
+        self.setWindowTitle('LabAPI 3.2.0')
         self.resize(1120,712)
         self.setMinimumSize(860,580)
         self.selected=None
@@ -124,7 +124,7 @@ class Window(QMainWindow):
             if self.balance_previous.get(i,(None,))[0]!=rev:continue
             self.balance_running.add(task)
             def run(i=i,rev=rev):
-                result=balance.get(i,rev)
+                result=balance.get(i,rev,official_only=True)
                 try:self.balance_done.emit(i,rev,result)
                 except RuntimeError:pass  # the desktop has closed
             threading.Thread(target=run,daemon=True).start()
@@ -138,15 +138,29 @@ class Window(QMainWindow):
         if self.stack.currentIndex()==0 and not QApplication.activeModalWidget() and not self.hide_key:
             self.render()
 
+    def manual_info(self,i,a):
+        try:return balance.estimate(i,a['rev'])
+        except core.Problem:return None
+    def edit_balance(self,i,a,reason):
+        self.mask_key()
+        if ManualBalance(self,i,a,self.manual_info(i,a),reason).exec():
+            self.render()
+            self.notify('余额已更新')
     def balance_info(self,i,a):
         if not a['enabled']:return '已停用',False,''
-        if a['url'] not in balance.ENDPOINTS:return '余额未接入',False,'请到平台查看账户余额。'
-        task=(i,a['rev'])
-        if task in self.balance_running or task in self.balance_queue:return '余额查询中…',False,''
-        rev,result=self.balance_cache.get(i,(None,None))
-        if rev!=a['rev']:return '余额待刷新',False,''
-        if result['status']!='ok':return '余额查询失败',True,balance.details(result)
-        return balance.summary(result,self.balance_threshold)
+        fallback=('可填写余额',False,'选择账户后点「填写余额」，按后续用量估算。')
+        if a['url'] in balance.ENDPOINTS:
+            task=(i,a['rev'])
+            rev,result=self.balance_cache.get(i,(None,None))
+            if task in self.balance_running or task in self.balance_queue:return '余额查询中…',False,''
+            if rev!=a['rev']:return '余额待刷新',False,''
+            if result['status']=='ok':return balance.summary(result,self.balance_threshold)
+            fallback=('余额查询失败',True,balance.details(result))
+        estimate=self.manual_info(i,a)
+        if not estimate:return fallback
+        text,warning,tip=balance.summary(estimate,self.balance_threshold)
+        if fallback[1]:tip=fallback[2]+'\n'+tip
+        return text,warning,tip
     def notify(self,t):
         self.snack.setText(t)
         self.snack.adjustSize()
@@ -338,12 +352,21 @@ class Window(QMainWindow):
         name=shrink(label(a['name'],26,INK,600))
         name.setToolTip(a['name'])
         title=row(name,button('换图标',lambda:self.pick_logo(id),'link',size=14),button('',lambda:self.edit(id),'glyph','edit','编辑账户'))
-        if a['enabled'] and a['url'] in balance.ENDPOINTS:
+        if a['enabled']:
             _,_,tip=self.balance_info(id,a)
-            info=button('余额明细',lambda:message(self,a['name']+'\n\n'+tip),'link',size=14)
-            info.setEnabled(bool(tip))
-            info.setToolTip(tip)
-            title.addWidget(info)
+            rev,live=self.balance_cache.get(id,(None,None))
+            live=live if rev==a['rev'] else None
+            manual=self.manual_info(id,a)
+            if live and live['status']=='ok':
+                info=button('余额明细',lambda:message(self,a['name']+'\n\n'+tip),'link',size=14)
+                info.setToolTip(tip)
+                title.addWidget(info)
+            if manual or a['url'] not in balance.ENDPOINTS or (live and live['status']=='error'):
+                reason=live.get('error','官方余额可用') if live else '未接入官方余额'
+                edit=button('校准余额' if manual else '填写余额',
+                            lambda:guard(self,lambda:self.edit_balance(id,a,reason)),'link',size=14)
+                edit.setToolTip(tip)
+                title.addWidget(edit)
         def field(t,value,hidden=False):
             cap=label(t,16,'#32445D')
             cap.setFixedWidth(87)
@@ -608,7 +631,7 @@ class Window(QMainWindow):
                 core.put('low_balance_cny',value)
                 self.balance_threshold=value
                 self.settings()
-        section('低余额提醒','仅标记平台返回的人民币余额，不改变实验预算。',button(f'¥{self.balance_threshold:,.2f}' if self.balance_threshold else '已关闭',lambda:guard(self,threshold)))
+        section('低余额提醒','按人民币金额提醒，手填美元按所填汇率折算。',button(f'¥{self.balance_threshold:,.2f}' if self.balance_threshold else '已关闭',lambda:guard(self,threshold)))
         section('密钥与备份','密钥由当前 Windows 账户加密保护。',button('导入 2.x',self.migrate,'link'),button('恢复账户',lambda:Backup(self,True).exec()),button('加密备份',lambda:Backup(self,False).exec()))
         try:on=startup()
         except OSError:on=False
@@ -617,7 +640,7 @@ class Window(QMainWindow):
             self.settings()
         section('登录后在后台启动','关闭窗口时保留托盘图标。已启动的批次可以独立执行。',button('已开启 · 关闭' if on else '开启',toggle))
         section('账单与隐私','按授权单价估算人民币费用。默认只记用量，临时回复领取后或 24 小时后清理。',button('授权与批次',self.manage))
-        section('LabAPI   3.1.0','更新后请先退出应用，再双击桌面快捷方式。',button('使用说明',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(core.ROOT.parent/'使用说明.txt'))),'link'),button('退出应用',QApplication.quit))
+        section('LabAPI   3.2.0','更新后请先退出应用，再双击桌面快捷方式。',button('使用说明',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(core.ROOT.parent/'使用说明.txt'))),'link'),button('退出应用',QApplication.quit))
         self.prefs.addStretch()
     def showup(self):
         self.showNormal()
@@ -655,7 +678,7 @@ def main(mark):
         menu.addAction('退出',app.quit)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda why:w.showup() if why==QSystemTrayIcon.Trigger else None)
-        tray.setToolTip('LabAPI 3.1.0')
+        tray.setToolTip('LabAPI 3.2.0')
         tray.show()
         w.tray=tray
     if '--tray' not in sys.argv or not w.tray:w.show()

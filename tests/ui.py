@@ -161,3 +161,31 @@ with patch('balance.get',return_value=mock) as get:
     assert w.balance_info(acct,dict(core.account(acct),rev='changed'))[0]=='余额待刷新'
     w.close()
 print('PASS balance startup, tray batch completion, manual refresh, failures and stale data')
+manual_id=core.save(core.new('Manual','https://example.org/v1','test-only-manual',['test']))
+w=Window(auto_balance=False)
+w.resize(860,580)
+w.show()
+w.choose(manual_id)
+app.processEvents()
+def edit_balance(title,usd):
+    def fill():
+        d=app.activeModalWidget()
+        try:
+            assert isinstance(d,ManualBalance)
+            d.currency.setCurrentIndex(int(usd))
+            assert d.rate.isVisible()==usd
+            if usd:d.rate.setText('7.2')
+            d.amount.setText('12.34')
+            d.save()
+        finally:
+            if d.isVisible():d.reject()
+    QTimer.singleShot(0,fill)
+    next(b for b in w.findChildren(QPushButton) if b.isVisible() and b.text()==title).click()
+    app.processEvents()
+edit_balance('填写余额',False)
+assert '预估余额 ¥12.34' in w.balance_info(manual_id,core.account(manual_id))[0]
+edit_balance('校准余额',True)
+assert 'US$12.34' in w.balance_info(manual_id,core.account(manual_id))[0]
+assert not w.balance_info(manual_id,core.account(manual_id))[1]
+w.close()
+print('PASS manual CNY and USD balance entry and calibration')

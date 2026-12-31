@@ -1,6 +1,6 @@
 """Local MCP service and headless SDK. No GUI automation or stored scripts needed."""
 from typing import Any,Literal
-import asyncio,sys,time
+import asyncio,sys,time,json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
@@ -60,7 +60,7 @@ def serve(chat=False):
         return dict(approval='codex_chat' if chat else 'client_form',accounts=core.catalog(query),grants=core.permits(),linux_configured=bool(core.setting('server')),read_only=not writable)
     @app.tool()
     async def get_balance(account_id:str)->dict[str,Any]:
-        """Read live official DeepSeek or Kimi CN account balance, no inference. Use a catalog account ID. Never sum across keys or currencies. Unsupported does not mean zero."""
+        """Read balance by catalog account ID. ok = live DeepSeek/Kimi CN, estimated = manual balance less recorded costs. Report unpriced calls and estimate status. No inference. Never sum keys or currencies. Unsupported does not mean zero."""
         return await asyncio.to_thread(balance.get,account_id)
     @app.tool()
     def refresh_models(account_id:str)->dict[str,Any]:

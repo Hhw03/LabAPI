@@ -18,7 +18,7 @@ FILES += ["app/" + n + ".py" for n in
 
 def build(runtime):
     hashes = json.loads((ROOT / "packaging/runtime-sha256.json").read_text(encoding="utf-8"))
-    target = ROOT / "dist/LabAPI-3.1.0-Windows-x64.zip"
+    target = ROOT / "dist/LabAPI-3.2.0-Windows-x64.zip"
     target.parent.mkdir(exist_ok=True)
     temp = target.with_suffix(".part")
     with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=6) as archive:

@@ -101,6 +101,8 @@ def save(a,id=None,remove=False):
             if remove or not a['enabled'] or any(a[k]!=old[k] for k in ('url','key','manual')):
                 check(not c.execute("SELECT 1 FROM jobs j JOIN grants g ON g.id=j.g WHERE g.account=? AND j.state='running'",(id,)).fetchone(),'请先结束该账户运行中的批次。')
                 c.execute("UPDATE grants SET state='closed' WHERE account=?",(id,))
+            if remove or old['key']!=a['key'] or old['url']!=a['url']:
+                c.execute('DELETE FROM settings WHERE k=?',('balance:'+id,))
             if remove:
                 c.execute('DELETE FROM secrets WHERE id=?',(id,))
                 return

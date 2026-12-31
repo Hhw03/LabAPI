@@ -1,4 +1,4 @@
-"""Read-only provider balances. Only validated amounts leave this module."""
+"""Live provider balances and per-account estimates anchored to the local ledger."""
 import http.client
 import json
 import re
@@ -93,12 +93,66 @@ def query(account):
     return result
 
 
-def get(account_id, revision=None):
+def _account(c, account_id, revision):
+    row=c.execute('SELECT data FROM secrets WHERE id=?',(account_id,)).fetchone()
+    account=core.unpack(row[0]) if row else None
+    core.check(account and account['enabled'] and account['rev']==revision,'账户已更新，请重新打开。')
+
+
+def set_manual(account_id, revision, value, currency='CNY', rate='1'):
+    """Anchor at a job boundary, independent of remote clocks and sync delays. None clears."""
+    if value is not None:
+        core.check(currency in ('CNY','USD'),'请选择人民币或美元。')
+        core.check(isinstance(value,str) and re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,6})?',value),
+                   '请输入非负余额，最多 12 位整数、6 位小数。')
+        rate='1' if currency=='CNY' else core.decimal(rate)
+    with core.db(True) as c:
+        _account(c,account_id,revision)
+        key='balance:'+account_id
+        if value is None:
+            c.execute('DELETE FROM settings WHERE k=?',(key,))
+            return
+        running=c.execute("SELECT 1 FROM jobs j JOIN grants g ON g.id=j.g "
+                          "WHERE g.account=? AND j.state='running'",(account_id,)).fetchone()
+        core.check(not running,'请在该账户批次结束并同步后再填写余额，避免重复扣减。')
+        # No jobs or calls are purged. Capture integer totals in the same transaction
+        # as the baseline so that re-reading or refreshing cannot double-charge.
+        cost,unknown=_totals(c,account_id)
+        base=dict(value=value,currency=currency,rate=rate,at=time.time(),cost=cost,unknown=unknown)
+        c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,core.pack(base)))
+
+
+def _totals(c,account_id):
+    return c.execute('SELECT coalesce(sum(cost),0), count(*)-count(cost) FROM calls WHERE account=?',
+                     (account_id,)).fetchone()
+
+
+def estimate(account_id,revision):
+    with core.db() as c:
+        c.execute('BEGIN')
+        row=c.execute('SELECT v FROM settings WHERE k=?',('balance:'+account_id,)).fetchone()
+        if not row:return None
+        _account(c,account_id,revision)
+        base=core.unpack(row[0])
+        cost,unknown=_totals(c,account_id)
+    spend=Decimal(cost-base['cost'])/1000000
+    remaining=Decimal(base['value'])-spend/Decimal(base['rate'])
+    return dict(status='estimated',balances=[dict(currency=base['currency'],
+                available=format(remaining.quantize(Decimal('0.000001')),'f'))],
+                initial=base['value'],as_of=core.stamp(base['at']),cny_per_unit=base['rate'],
+                spent_cny=format(spend,'f'),unpriced=max(0,unknown-base['unknown']))
+
+
+def get(account_id, revision=None, *, official_only=False):
     """Don't deliver an old key's balance after an edit, removal or disable."""
     try:
         account = core.account(account_id)
         if revision is None or revision == account['rev']:
             result = query(account)
+            if not official_only and result['status'] in ('unsupported','error'):
+                manual=estimate(account_id,account['rev'])
+                if manual:
+                    result=dict(manual,provider_error=result['error'])
             if core.account(account_id)['rev'] == account['rev']:
                 return result
     except Exception:
@@ -122,11 +176,24 @@ def summary(result, threshold):
     main=next((b for b in entries if Decimal(b['available'])>0),entries[0])
     low=main['currency']=='CNY' and threshold>0 and Decimal(main['available'])<Decimal(str(threshold))
     prefix='余额低 ' if low else '余额 '
+    if result['status']=='estimated':
+        low=threshold>0 and Decimal(main['available'])*Decimal(result['cny_per_unit'])<Decimal(str(threshold))
+        prefix='余额低 ≈' if low else '预估余额 '
+        warning=bool(result['unpriced'])
+        return prefix+display(main,compact=True)+(' *' if warning else ''),low or warning,details(result)
     extra=' · 多币种' if sum(Decimal(b['available'])!=0 for b in entries)>1 else ''
     return prefix+display(main,compact=True)+extra,low,details(result)
 
 
 def details(result):
+    if result.get('status')=='estimated':
+        item=result['balances'][0]
+        lines=['预估余额    '+display(dict(item,available=format(Decimal(item['available']).normalize(),'f'))),
+               '上次填写    '+display(dict(item,available=result['initial'])),
+               '填写时间    '+result['as_of'],'此后预估费用    ¥'+result['spent_cny']]
+        if item['currency']=='USD':lines.append('折算汇率    1 美元 = '+result['cny_per_unit']+' 元')
+        if result['unpriced']:lines.append(f"* 另有 {result['unpriced']} 条费用待核对，尚未扣减。")
+        return '\n'.join(lines)
     if result.get('status')!='ok':
         return result.get('error','尚未查询余额。')
     lines = []
