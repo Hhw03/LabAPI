@@ -1,5 +1,7 @@
 # LabAPI
 
+**简体中文** · [English](./README.en.md)
+
 **一个地方管理多个 API，换模型不用再来回复制粘贴 Key。**
 
 今天用 Kimi 跑一组样本，明天想换 DeepSeek 做对照？每个账户的密钥只在本机填一次。打开 LabAPI，切换平台就能看到对应的接口地址和模型列表。用 DeepSeek 和 Kimi 国内站时，首页还能直接看到可用余额。
