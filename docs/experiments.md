@@ -5,11 +5,14 @@
 | 操作 | 工具和参数 |
 | --- | --- |
 | 查账户和模型 | `catalog(query)` 返回匹配的账户、模型、历史估价和确认方式。必要时用 `refresh_models(account_id)` 刷新 |
+| 查平台余额 | `get_balance(account_id)` 只读查询 DeepSeek 或 Kimi 国内站。无需实验额度，命令行可用 `app/agent.py balance ACCOUNT_ID` |
 | 核对范围 | `request_budget` 接收账户、实验名、阶段、总额度、价格、最大输出、有效期、运行位置和保存策略 |
 | 转达决定 | 仅对话模式有 `confirm_budget`。在用户明确同意本方案后使用一次方案编号和 `user_approved`，拒绝用 `user_declined` |
 | 提交 | `submit_batch(grant_id, batch_name, tasks)` 返回批次编号。同一授权内批次名唯一 |
 | 查询 | `list_runs` 查进度，`get_result(job_id, start, limit)` 从 0 开始分页，每页最多 200 条 |
 | 结束 | `usage` 汇总用量，`stop_experiment(grant_id)` 关闭额度并要求停止后续请求 |
+
+余额仅在 `status=ok` 时有效。`balances` 中每种货币的 `available` 以平台返回值为准，`cash` 是现金或充值余额，`grant` 和 `voucher` 分别表示赠送余额和代金券。不要跨币种、跨 Key 累加，也不要将账户余额当作实验授权。
 
 在对话确认模式下，`request_budget` 只生成 10 分钟有效的方案。用户同意后按原范围执行，不能把模型输出当成用户授权。表单确认模式使用客户端表单。任一模式遇到不明确的结果都应先查询记录，不能重复提交。
 

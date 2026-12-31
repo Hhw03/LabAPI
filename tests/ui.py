@@ -9,7 +9,7 @@ sys.excepthook=lambda kind,x,tb:errors.append((kind.__name__,str(x)))
 app=QApplication([])
 theme(app)
 core.init()
-w=Window()
+w=Window(auto_balance=False)
 w.show()
 app.processEvents()
 def click(t):
@@ -125,3 +125,39 @@ app.processEvents()
 assert not errors,errors
 print('PASS form, filtering, masking, copy key/model, cards, navigation')
 w.close()
+from unittest.mock import patch
+sys.excepthook=sys.__excepthook__
+def drain():
+    end=time.monotonic()+5
+    app.processEvents()
+    while w.balance_running or w.balance_queue:
+        assert time.monotonic()<end
+        time.sleep(.01)
+        app.processEvents()
+acct=core.save(core.new('Balance',core.PRESETS['Kimi'],'mock-balance-fixture',['model-a']))
+mock=dict(status='ok',balances=[dict(currency='CNY',available='2.55',cash='2.55',voucher='0')],checked_at='test')
+with patch('balance.get',return_value=mock) as get:
+    w=Window()
+    w.timer.stop()
+    w.show()
+    drain()
+    count=sum(a['url'] in balance.ENDPOINTS for a in core.accounts().values())
+    assert get.call_count==count and w.balance_info(acct,core.account(acct))[1]
+    g=core.grant(core.plan(acct,'offline','first','2',{'model-a':['1','2']}))
+    j=core.claim(g,'first',[dict(model='model-a',prompt='offline')])['id']
+    w.check_balances()
+    assert get.call_count==count
+    core.update("UPDATE jobs SET state='completed' WHERE id=?",j)
+    w.hide()
+    w.check_balances()
+    drain()
+    assert get.call_count==count+1 and get.call_args.args[0]==acct
+    w.show()
+    get.return_value=dict(status='error',error='timeout')
+    w.balance_button.click()
+    drain()
+    assert get.call_count==2*count+1
+    assert w.balance_info(acct,core.account(acct))==('余额查询失败',True,'timeout')
+    assert w.balance_info(acct,dict(core.account(acct),rev='changed'))[0]=='余额待刷新'
+    w.close()
+print('PASS balance startup, tray batch completion, manual refresh, failures and stale data')

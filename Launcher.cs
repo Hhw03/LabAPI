@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("LabAPI")]
 [assembly: AssemblyProduct("LabAPI")]
-[assembly: AssemblyVersion("3.0.4.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
 class Launcher {
  [STAThread] static int Main(){
   try {

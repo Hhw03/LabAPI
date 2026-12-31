@@ -4,7 +4,7 @@ import asyncio,sys,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
-import core
+import core,balance
 import sqlite3
 
 def optional_maintenance(fn,*args):
@@ -58,6 +58,10 @@ def serve(chat=False):
         """Accounts, model IDs, last approved estimates (not current tariffs). Listing is not proof of inference access. No paid request."""
         writable=heartbeat()
         return dict(approval='codex_chat' if chat else 'client_form',accounts=core.catalog(query),grants=core.permits(),linux_configured=bool(core.setting('server')),read_only=not writable)
+    @app.tool()
+    async def get_balance(account_id:str)->dict[str,Any]:
+        """Read live official DeepSeek or Kimi CN account balance, no inference. Use a catalog account ID. Never sum across keys or currencies. Unsupported does not mean zero."""
+        return await asyncio.to_thread(balance.get,account_id)
     @app.tool()
     def refresh_models(account_id:str)->dict[str,Any]:
         """Query this provider's /models endpoint without inference. Read catalog again afterwards."""
@@ -119,7 +123,7 @@ if __name__=='__main__':
     op=sys.argv[1] if len(sys.argv)>1 else 'catalog'
     if op in ('mcp','mcp-chat'):serve(chat=op=='mcp-chat')
     else:
-        ops={'catalog':core.catalog,'list':core.jobs,'status':core.results,'stop':core.revoke,'refresh':core.refresh,'submit':core.submit}
+        ops={'catalog':core.catalog,'list':core.jobs,'status':core.results,'stop':core.revoke,'refresh':core.refresh,'submit':core.submit,'balance':balance.get}
         if op not in ops:raise SystemExit(2)
         args=sys.argv[2:]
         if op=='submit':args.append(json.load(sys.stdin.buffer))

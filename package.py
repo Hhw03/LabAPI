@@ -9,14 +9,16 @@ ROOT = Path(__file__).resolve().parent
 FILES = [
     "LabAPI.exe", "LabAPI.ico", "Launcher.cs", "README.md", "使用说明.txt",
     "LICENSE", "NOTICE.txt", "app/LOBEHUB-LICENSE.txt", "app/requirements.txt",
+    "docs/overview.gif", "docs/history.png", "docs/settings.png", "docs/experiments.md", "docs/build.md",
+    "packaging/packages.tsv", "packaging/runtime-sha256.json",
 ]
 FILES += ["app/" + n + ".py" for n in
-          "agent brand confirm core desktop dialogs integration labapi remote runner start style worker".split()]
+          "agent balance brand confirm core desktop dialogs integration labapi remote runner start style worker".split()]
 
 
 def build(runtime):
     hashes = json.loads((ROOT / "packaging/runtime-sha256.json").read_text(encoding="utf-8"))
-    target = ROOT / "dist/LabAPI-3.0.4-Windows-x64.zip"
+    target = ROOT / "dist/LabAPI-3.1.0-Windows-x64.zip"
     target.parent.mkdir(exist_ok=True)
     temp = target.with_suffix(".part")
     with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=6) as archive:

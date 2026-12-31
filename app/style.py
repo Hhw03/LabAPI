@@ -147,7 +147,7 @@ def shrink(w):
     return w
 
 class Card(QPushButton):
-    def __init__(self,a,price,selected):
+    def __init__(self,a,price,selected,summary='',warning=False,tip=''):
         super().__init__()
         self.name=a['name']
         self.price=price if a['enabled'] else '已停用'
@@ -156,8 +156,10 @@ class Card(QPushButton):
         self.setMinimumWidth(80)
         self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.setAccessibleName(self.name+' 本月预估 '+self.price)
-        self.setToolTip(self.name+'   ·   本月预估 '+self.price+'\n'+a['url'])
+        self.summary=summary if a['enabled'] else '已停用'
+        self.warning=warning
+        self.setAccessibleName(self.name+' '+self.summary+' 本月预估 '+self.price)
+        self.setToolTip(self.name+'   ·   本月预估 '+self.price+'\n'+a['url']+('\n'+tip if tip else ''))
         self.pic=card_logo(a)
         self.fade=QVariantAnimation(self)
         self.fade.setDuration(165)
@@ -181,14 +183,18 @@ class Card(QPushButton):
         p.setBrush(QColor('#e8f2ff' if self.current else '#f4f7fa').darker(100+int(3*self.hover)))
         p.drawRoundedRect(r,17,17)
         h,w=self.height(),self.width()
-        size=min(50,int(h*.30))
-        p.setRenderHint(QPainter.SmoothPixmapTransform); p.drawPixmap(QRect((w-size)//2,int(.16*h-self.hover*2),size,size),self.pic)
+        size=min(46,int(h*.25))
+        p.setRenderHint(QPainter.SmoothPixmapTransform); p.drawPixmap(QRect((w-size)//2,int(.09*h-self.hover*2),size,size),self.pic)
         p.setPen(QColor(INK))
         p.setFont(font(20 if w>=162 else 17,600))
-        p.drawText(QRect(7,int(.49*h),w-14,28),Qt.AlignCenter,p.fontMetrics().elidedText(self.name,Qt.ElideRight,w-18))
-        p.setFont(font(19 if w>=162 else 16,600))
-        p.setPen(QColor('#143F83' if self.current else '#202F45'))
-        p.drawText(QRect(3,int(.71*h),w-6,26),Qt.AlignCenter,self.price)
+        p.drawText(QRect(7,int(.37*h),w-14,26),Qt.AlignCenter,p.fontMetrics().elidedText(self.name,Qt.ElideRight,w-18))
+        p.setFont(font(16 if w>=162 else 14,600))
+        p.setPen(QColor('#a04413' if self.warning else '#143F83' if self.current else '#32445D'))
+        p.drawText(QRect(4,int(.56*h),w-8,24),Qt.AlignCenter,p.fontMetrics().elidedText(self.summary,Qt.ElideRight,w-10))
+        p.setFont(font(13,400))
+        p.setPen(QColor(MUTED))
+        note='本月预估 '+self.price if self.price!='已停用' else ''
+        p.drawText(QRect(4,int(.75*h),w-8,21),Qt.AlignCenter,p.fontMetrics().elidedText(note,Qt.ElideRight,w-10))
         p.end()
 
 # Local, recolorable line art. No remote favicons and no uploaded SVG code.

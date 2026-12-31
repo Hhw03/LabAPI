@@ -1,4 +1,4 @@
-LabAPI 3.0.4
+LabAPI 3.1.0
 Copyright (c) 2026 Hhw03
 
 Original LabAPI code is distributed under the MIT License (LICENSE).

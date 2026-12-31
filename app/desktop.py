@@ -2,7 +2,8 @@ import csv,json,os,sys,time,threading,tomllib
 from pathlib import Path
 from style import *
 from dialogs import Editor,Backup,Linux,startup,guard,message,KeyPassword,unlock
-import core,integration
+import core,integration,balance
+from collections import deque
 
 def call_status():
     if 0<=time.time()-core.setting('last',0)<120:return 'Codex 最近在线','#249875'
@@ -26,9 +27,10 @@ def scroll(l):
 
 class Window(QMainWindow):
     done=Signal(str,str)
-    def __init__(self):
+    balance_done=Signal(str,str,object)
+    def __init__(self,auto_balance=True):
         super().__init__()
-        self.setWindowTitle('LabAPI 3.0.4')
+        self.setWindowTitle('LabAPI 3.1.0')
         self.resize(1120,712)
         self.setMinimumSize(860,580)
         self.selected=None
@@ -39,6 +41,14 @@ class Window(QMainWindow):
         QApplication.instance().aboutToQuit.connect(self.clear_key_clipboard)
         self.clip_key=None
         self.active=set()
+        self.auto_balance=auto_balance
+        self.balance_cache={}
+        self.balance_queue=deque()
+        self.balance_running=set()
+        self.balance_previous={}
+        self.balance_dirty=False
+        self.balance_threshold=core.setting('low_balance_cny',10)
+        self.balance_done.connect(self.finish_balance)
         self.done.connect(self.finish)
         self.stack=QStackedWidget()
         logo=QLabel()
@@ -80,6 +90,63 @@ class Window(QMainWindow):
         self.last=0
         self.last_sync=0
         self.tray=None
+        if self.auto_balance:QTimer.singleShot(0,self,self.check_balances)
+
+    def check_balances(self,manual=False):
+        # Recheck after a batch reaches a terminal state, even if the window
+        # was in the tray for the entire run. Never send keys to custom hosts.
+        ended={r['account']:r['n'] for r in core.rows(
+            "SELECT g.account, count(*) AS n FROM jobs j JOIN grants g ON g.id=j.g "
+            "WHERE j.state!='running' GROUP BY g.account")}
+        if not manual and not self.isVisible() and ended==getattr(self,'last_ended',None):return
+        self.last_ended=ended
+        accounts=core.accounts()
+        current={i:(a['rev'],ended.get(i,0)) for i,a in accounts.items()
+                 if a['enabled'] and a['url'] in balance.ENDPOINTS}
+        for i in list(self.balance_cache):
+            if i not in current or self.balance_cache[i][0]!=current[i][0]:
+                del self.balance_cache[i]
+        for i,stamp in current.items():
+            if manual or self.balance_previous.get(i)!=stamp:
+                task=(i,stamp[0])
+                if task not in self.balance_queue and (not manual or task not in self.balance_running):
+                    self.balance_queue.append(task)
+        self.balance_previous=current
+        self.pump_balance()
+        if manual:self.render()
+
+    def pump_balance(self):
+        while self.balance_queue and len(self.balance_running)<2:
+            task=self.balance_queue[0]
+            if task in self.balance_running:break
+            self.balance_queue.popleft()
+            i,rev=task
+            if self.balance_previous.get(i,(None,))[0]!=rev:continue
+            self.balance_running.add(task)
+            def run(i=i,rev=rev):
+                result=balance.get(i,rev)
+                try:self.balance_done.emit(i,rev,result)
+                except RuntimeError:pass  # the desktop has closed
+            threading.Thread(target=run,daemon=True).start()
+
+    def finish_balance(self,i,rev,result):
+        self.balance_running.discard((i,rev))
+        if self.balance_previous.get(i,(None,))[0]==rev:
+            self.balance_cache[i]=(rev,result)
+        self.pump_balance()
+        self.balance_dirty=True
+        if self.stack.currentIndex()==0 and not QApplication.activeModalWidget() and not self.hide_key:
+            self.render()
+
+    def balance_info(self,i,a):
+        if not a['enabled']:return '已停用',False,''
+        if a['url'] not in balance.ENDPOINTS:return '余额未接入',False,'请到平台查看账户余额。'
+        task=(i,a['rev'])
+        if task in self.balance_running or task in self.balance_queue:return '余额查询中…',False,''
+        rev,result=self.balance_cache.get(i,(None,None))
+        if rev!=a['rev']:return '余额待刷新',False,''
+        if result['status']!='ok':return '余额查询失败',True,balance.details(result)
+        return balance.summary(result,self.balance_threshold)
     def notify(self,t):
         self.snack.setText(t)
         self.snack.adjustSize()
@@ -88,6 +155,7 @@ class Window(QMainWindow):
         self.snack.raise_()
         self.hideSnack.start(3000)
     def tick(self):
+        if self.auto_balance:self.check_balances()
         if time.time()-self.last_sync>50:
             self.last_sync=time.time()
             core.expire()
@@ -101,7 +169,7 @@ class Window(QMainWindow):
         if self.stack.currentIndex()==0:
             mark=core.one('SELECT count(*) AS n,max(at) AS t,sum(cost) AS c FROM calls')
             stamp=(mark,[a['rev'] for a in core.accounts().values()],since_month())
-            if stamp!=self.last:
+            if stamp!=self.last or self.balance_dirty:
                 self.last=stamp
                 self.render()
     def status(self):
@@ -160,7 +228,8 @@ class Window(QMainWindow):
         self.q.setClearButtonEnabled(True)
         self.q.setFixedWidth(256)
         self.q.textChanged.connect(self.search)
-        bar=row(label('我的 API',30,INK,600),None,self.q,button(' 添加 API',self.edit,'primary','plus',size=16),gap=16)
+        self.balance_button=button(' 刷新余额',lambda:self.check_balances(True),'link','refresh','查询已接入平台的账户余额')
+        bar=row(label('我的 API',30,INK,600),None,self.q,self.balance_button,button(' 添加 API',self.edit,'primary','plus',size=16),gap=16)
         self.cards=row(gap=12)
         self.detail=col(gap=0)
         self.content=col(bar,self.cards,line(),gap=26)
@@ -221,9 +290,12 @@ class Window(QMainWindow):
         super().changeEvent(event)
     def render(self):
         self.mask_key()
+        self.balance_dirty=False
         clear(self.cards)
         clear(self.detail)
         acc=core.accounts()
+        self.balance_button.setEnabled(not self.balance_running and not self.balance_queue and
+            any(a['enabled'] and a['url'] in balance.ENDPOINTS for a in acc.values()))
         query=self.q.text().strip().casefold()
         ids=[id for id,a in acc.items() if query in ' '.join([a['name'],a['url']]+core.models(a)).casefold()]
         if not ids:
@@ -254,7 +326,7 @@ class Window(QMainWindow):
             self.cards.addWidget(b)
         if len(ids)>n:arrow(-1)
         for id in ids[self.offset:self.offset+n]:
-            b=Card(acc[id],prices.get(id,'¥0.00'),id==self.selected)
+            b=Card(acc[id],prices.get(id,'¥0.00'),id==self.selected,*self.balance_info(id,acc[id]))
             b.setStyleSheet(f'QPushButton#card{{min-height:{self.hei}px;max-height:{self.hei}px;padding:0;border:0;}}')
             b.clicked.connect(lambda _,a=id:self.choose(a))
             self.cards.addWidget(b,1)
@@ -266,6 +338,12 @@ class Window(QMainWindow):
         name=shrink(label(a['name'],26,INK,600))
         name.setToolTip(a['name'])
         title=row(name,button('换图标',lambda:self.pick_logo(id),'link',size=14),button('',lambda:self.edit(id),'glyph','edit','编辑账户'))
+        if a['enabled'] and a['url'] in balance.ENDPOINTS:
+            _,_,tip=self.balance_info(id,a)
+            info=button('余额明细',lambda:message(self,a['name']+'\n\n'+tip),'link',size=14)
+            info.setEnabled(bool(tip))
+            info.setToolTip(tip)
+            title.addWidget(info)
         def field(t,value,hidden=False):
             cap=label(t,16,'#32445D')
             cap.setFixedWidth(87)
@@ -524,6 +602,13 @@ class Window(QMainWindow):
                 self.notify('密钥访问密码已保存')
         title='修改密码' if core.setting('key_password') is not None else '设置密码'
         section('密钥访问密码','查看、复制 Key 和导出备份时逐次验证。API 调用不受影响。',button(title,lambda:guard(self,password)))
+        def threshold():
+            value,ok=QInputDialog.getDouble(self,'低余额提醒','人民币可用余额低于以下金额时，在首页标记（0 表示关闭）',self.balance_threshold,0,1000000,2)
+            if ok:
+                core.put('low_balance_cny',value)
+                self.balance_threshold=value
+                self.settings()
+        section('低余额提醒','仅标记平台返回的人民币余额，不改变实验预算。',button(f'¥{self.balance_threshold:,.2f}' if self.balance_threshold else '已关闭',lambda:guard(self,threshold)))
         section('密钥与备份','密钥由当前 Windows 账户加密保护。',button('导入 2.x',self.migrate,'link'),button('恢复账户',lambda:Backup(self,True).exec()),button('加密备份',lambda:Backup(self,False).exec()))
         try:on=startup()
         except OSError:on=False
@@ -532,7 +617,7 @@ class Window(QMainWindow):
             self.settings()
         section('登录后在后台启动','关闭窗口时保留托盘图标。已启动的批次可以独立执行。',button('已开启 · 关闭' if on else '开启',toggle))
         section('账单与隐私','按授权单价估算人民币费用。默认只记用量，临时回复领取后或 24 小时后清理。',button('授权与批次',self.manage))
-        section('LabAPI   3.0.4','更新后请先退出应用，再双击桌面快捷方式。',button('使用说明',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(core.ROOT.parent/'使用说明.txt'))),'link'),button('退出应用',QApplication.quit))
+        section('LabAPI   3.1.0','更新后请先退出应用，再双击桌面快捷方式。',button('使用说明',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(core.ROOT.parent/'使用说明.txt'))),'link'),button('退出应用',QApplication.quit))
         self.prefs.addStretch()
     def showup(self):
         self.showNormal()
@@ -570,7 +655,7 @@ def main(mark):
         menu.addAction('退出',app.quit)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda why:w.showup() if why==QSystemTrayIcon.Trigger else None)
-        tray.setToolTip('LabAPI 3.0.4')
+        tray.setToolTip('LabAPI 3.1.0')
         tray.show()
         w.tray=tray
     if '--tray' not in sys.argv or not w.tray:w.show()

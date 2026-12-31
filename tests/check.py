@@ -6,7 +6,7 @@ tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 root=Path(tmp.name)
 os.environ.update(LOCALAPPDATA=str(root),CODEX_HOME=str(root/'codex'))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'app'))
-import core,worker,remote,integration
+import core,worker,remote,integration,balance
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import hashes,serialization
@@ -71,6 +71,67 @@ class Cases(unittest.TestCase):
         self.id=core.save(core.new('例子',self.url,key,['fixture-a']))
     def spec(self,b='1',**kw):
         return core.plan(self.id,'ABM','small',b,{'fixture-a':['2','8']},max_tokens=20,**kw)
+    def test_balance_routes_and_amounts(self):
+        a=dict(core.account(self.id),url=core.PRESETS['Kimi'])
+        with patch('balance.http.client.HTTPSConnection') as connect:
+            conn=connect.return_value
+            response=conn.getresponse.return_value
+            response.status=200
+            response.read.return_value=json.dumps(dict(status=True,extra=key,data=dict(
+                available_balance=3.12345678,cash_balance=-0.01,voucher_balance=3.12345678))).encode()
+            result=balance.query(a)
+            self.assertEqual(connect.call_args.args,('api.moonshot.cn',))
+            self.assertTrue(connect.call_args.kwargs['context'].check_hostname)
+            self.assertEqual(conn.request.call_args.args,('GET','/v1/users/me/balance'))
+            self.assertEqual(conn.request.call_args.kwargs['headers']['Authorization'],'Bearer '+key)
+            self.assertNotIn(key,str(result))
+            self.assertEqual(result['balances'],[dict(currency='CNY',available='3.12345678',cash='-0.01',voucher='3.12345678')])
+            self.assertTrue(balance.summary(result,10)[1])
+            self.assertFalse(balance.summary(result,0)[1])
+            cny=dict(currency='CNY',total_balance='0.00',granted_balance='0',topped_up_balance='0')
+            usd=dict(cny,currency='USD',total_balance='2',granted_balance='2')
+            response.read.return_value=json.dumps(dict(is_available=True,balance_infos=[usd,cny])).encode()
+            for suffix in ('','/v1'):
+                result=balance.query(dict(a,url=core.PRESETS['DeepSeek']+suffix))
+                self.assertEqual(connect.call_args.args,('api.deepseek.com',))
+                self.assertEqual(conn.request.call_args.args,('GET','/user/balance'))
+                self.assertEqual([v['currency'] for v in result['balances']],['CNY','USD'])
+                self.assertIn('US$2.00',balance.summary(result,10)[0])
+                self.assertFalse(balance.summary(result,10)[1])
+                self.assertIn('¥0.00',balance.details(result))
+            self.assertEqual(conn.close.call_count,3)
+    def test_balance_no_forward_or_echo(self):
+        a=dict(core.account(self.id),url=core.PRESETS['DeepSeek'])
+        with patch('balance.http.client.HTTPSConnection') as connect:
+            for url in ('https://api.deepseek.com.example','http://api.deepseek.com',
+                        'https://api.deepseek.com@invalid.test','https://api.moonshot.cn/v1?x','https://custom.test'):
+                self.assertEqual(balance.query(dict(a,url=url))['status'],'unsupported')
+            self.assertEqual(balance.query(dict(a,enabled=False))['status'],'disabled')
+            connect.assert_not_called()
+            conn=connect.return_value
+            response=conn.getresponse.return_value
+            response.status=302
+            self.assertEqual(balance.query(a)['status'],'error')
+            response.read.assert_not_called()
+            conn.request.assert_called_once()
+            response.status=200
+            for body in (key.encode(),b'{}',b'0'*65537,b'{"is_available":true,"balance_infos":[]}'):
+                response.read.return_value=body
+                result=balance.query(a)
+                self.assertEqual(result['status'],'error')
+                self.assertNotIn(key,str(result))
+            conn.request.side_effect=TimeoutError(key)
+            result=balance.query(a)
+            self.assertEqual(result['status'],'error')
+            self.assertNotIn(key,str(result))
+        for value in (True,'NaN','Infinity','1e60','0.5 USD'):
+            self.assertRaises(ValueError,balance.amount,value)
+    def test_balance_key_replaced(self):
+        def change(a):
+            core.save(dict(a,key='replacement-fixture'),self.id)
+            return dict(status='ok',balances=['old'])
+        with patch('balance.query',side_effect=change):
+            self.assertEqual(balance.get(self.id)['status'],'changed')
     def test_vault(self):
         self.assertNotIn(key,json.dumps(core.catalog()))
         self.assertNotIn(key.encode(),(core.HOME/'lab.sqlite').read_bytes())
@@ -153,6 +214,7 @@ class Cases(unittest.TestCase):
             remote.sync(job['id'])
             self.assertEqual(core.permits()[0]['spent'],.00036)
             self.assertEqual(len(core.results(job['id'])['items']),1)
+    @patch.object(sys,'executable',str(Path(integration.__file__).resolve().parents[1]/'runtime'/'python.exe'))
     def test_codex(self):
         p=integration.codex_config_path()
         p.parent.mkdir(exist_ok=True)
@@ -220,7 +282,10 @@ class Cases(unittest.TestCase):
         async with stdio_client(params) as (r,w):
             async with ClientSession(r,w,elicitation_callback=elicit) as client:
                 await client.initialize()
-                self.assertEqual(len((await client.list_tools()).tools),8)
+                self.assertIn('get_balance',[t.name for t in (await client.list_tools()).tools])
+                res=await client.call_tool('get_balance',{'account_id':self.id})
+                self.assertEqual(res.structuredContent['status'],'unsupported')
+                self.assertNotIn(key,str(res))
                 res=await client.call_tool('catalog',{})
                 self.assertNotIn(key,str(res))
                 auth=dict(account_id=self.id,experiment='Test',stage='fixture',budget_cny='1',rates={'fixture-a':['2','8']})

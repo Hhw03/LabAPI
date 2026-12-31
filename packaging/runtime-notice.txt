@@ -1,4 +1,4 @@
-Bundled runtime notices | LabAPI Desktop 3.0.4
+Bundled runtime notices | LabAPI Desktop 3.1.0
 
 The CPython embeddable package is unmodified apart from its path configuration. Its license is in ../LICENSE.txt.
 https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip
